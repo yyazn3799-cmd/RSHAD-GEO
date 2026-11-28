@@ -2,7 +2,7 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { map: null, marker: null, circle: null, imagery: null, streets: null, point: null, radius: 25, requestBusy: false };
+  const state = { map: null, marker: null, circle: null, imagery: null, streets: null, point: null, radius: 25, requestBusy: false, previewMap: null, previewMarker: null, previewCircle: null, previewImagery: null };
   const STAC_URL = 'https://stac.dataspace.copernicus.eu/v1/search';
 
   function setStatus(message, kind = 'ready') {
@@ -67,6 +67,41 @@
       if (!event.target.checked && !state.map.hasLayer(state.streets)) state.streets.addTo(state.map);
       if (event.target.checked && state.map.hasLayer(state.streets)) state.map.removeLayer(state.streets);
     });
+  }
+
+  function openSatellitePreview() {
+    const dialog = $('satelliteDialog');
+    if (!dialog) return;
+    if (!$('layerSatellite').checked) {
+      $('layerSatellite').checked = true;
+      state.imagery.addTo(state.map);
+      if (state.map.hasLayer(state.streets)) state.map.removeLayer(state.streets);
+    }
+    const center = state.point || state.map.getCenter();
+    const zoom = state.point ? Math.max(state.map.getZoom(), 15) : state.map.getZoom();
+    $('satellitePreviewInfo').textContent = state.point
+      ? `الموقع المحدد: ${state.point.lat.toFixed(7)}, ${state.point.lng.toFixed(7)} | نصف القطر: ${state.radius} متر`
+      : 'لم تحدد نقطة بعد؛ تعرض المعاينة مركز الخريطة الحالي.';
+    if (!dialog.open) dialog.showModal();
+    if (!state.previewMap) {
+      state.previewMap = L.map('satellitePreviewMap', { zoomControl: true }).setView(center, zoom);
+      state.previewImagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: 'Tiles © Esri — Sources: Esri, Maxar, Earthstar Geographics'
+      }).addTo(state.previewMap);
+    } else {
+      state.previewMap.setView(center, zoom);
+    }
+    if (state.previewMarker) state.previewMap.removeLayer(state.previewMarker);
+    if (state.previewCircle) state.previewMap.removeLayer(state.previewCircle);
+    if (state.point) {
+      state.previewMarker = L.marker(state.point).addTo(state.previewMap);
+      state.previewCircle = L.circle(state.point, {
+        radius: state.radius, color: '#ffb44c', weight: 2,
+        fillColor: '#ffb44c', fillOpacity: 0.12
+      }).addTo(state.previewMap);
+    }
+    window.setTimeout(() => state.previewMap && state.previewMap.invalidateSize(), 120);
   }
 
   function circlePolygon(lat, lon, radiusM, steps = 48) {
@@ -184,6 +219,11 @@
     $('goCoordsBtn').addEventListener('click', () => selectPoint(Number($('latitude').value), Number($('longitude').value)));
     $('applyAreaBtn').addEventListener('click', drawArea);
     $('scanBtn').addEventListener('click', runScan);
+    $('showSatelliteBtn').addEventListener('click', openSatellitePreview);
+    $('closeSatelliteDialog').addEventListener('click', () => $('satelliteDialog').close());
+    $('satelliteDialog').addEventListener('click', (event) => {
+      if (event.target === $('satelliteDialog')) $('satelliteDialog').close();
+    });
     $('locateBtn').addEventListener('click', () => {
       if (!navigator.geolocation) { setStatus('خدمة تحديد الموقع غير متاحة في هذا المتصفح.', 'error'); return; }
       navigator.geolocation.getCurrentPosition(

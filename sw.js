@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'rshad-geo-shell-v2';
+const CACHE_NAME = 'rshad-geo-shell-v2-1';
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_FILES)).then(() => self.skipWaiting()));

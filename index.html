@@ -48,7 +48,10 @@
       <section class="card">
         <div class="section-title"><span>03</span><div><h2>طبقات وبيانات الاستشعار</h2><p>اختر الطبقات التي تريد عرضها أو فحص توفر بياناتها</p></div></div>
         <div class="layer-list">
-          <label class="layer-row"><input type="checkbox" id="layerSatellite" checked><span><b>صورة فضائية مرئية</b><small>خلفية صور الأقمار الصناعية</small></span><em>عرض</em></label>
+          <div class="layer-row satellite-row">
+            <label class="layer-choice" for="layerSatellite"><input type="checkbox" id="layerSatellite" checked><span><b>صورة فضائية مرئية</b><small>خلفية صور الأقمار الصناعية</small></span></label>
+            <button id="showSatelliteBtn" class="layer-action" type="button">عرض</button>
+          </div>
           <label class="layer-row"><input type="checkbox" id="layerSentinel2" checked><span><b>Sentinel-2 متعدد الأطياف</b><small>الغطاء الأرضي ومؤشرات المعادن السطحية</small></span><em>فهرس</em></label>
           <label class="layer-row"><input type="checkbox" id="layerSentinel1" checked><span><b>Sentinel-1 راداري</b><small>التركيب السطحي والتغيرات والرطوبة</small></span><em>فهرس</em></label>
           <label class="layer-row"><input type="checkbox" id="layerThermal"><span><b>Landsat / ASTER حراري</b><small>يتطلب جلب منتجات حرارية مناسبة</small></span><em>مصدر</em></label>
@@ -68,6 +71,14 @@
       <footer>RSHAD GEO · إصدار تجريبي 2.0 · يحتاج اتصالاً بالإنترنت لجلب الخرائط والبيانات</footer>
     </aside>
   </main>
+  <dialog id="satelliteDialog" class="preview-dialog" aria-labelledby="satelliteDialogTitle">
+    <div class="preview-header">
+      <div><h2 id="satelliteDialogTitle">معاينة الصورة الفضائية</h2><p id="satellitePreviewInfo">صورة مرئية من طبقة Esri World Imagery</p></div>
+      <button id="closeSatelliteDialog" class="secondary" type="button">إغلاق</button>
+    </div>
+    <div id="satellitePreviewMap" role="application" aria-label="معاينة الخريطة الفضائية"></div>
+    <p class="note">هذه طبقة صور فضائية مرئية للخلفية، وليست صورة جديدة ملتقطة لحظياً ولا تكشف باطن الأرض. قد تختلف حداثة الصور ودقتها حسب المنطقة.</p>
+  </dialog>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="app.js"></script>
 </body>
