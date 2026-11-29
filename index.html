@@ -68,7 +68,7 @@
         <div id="scanStatus" class="scan-status">بانتظار تحديد الموقع وبدء الفحص</div>
         <div id="results" class="results"><div class="empty">ستظهر هنا تواريخ المشاهد ومصادرها وروابطها عند توفرها.</div></div>
       </section>
-      <footer>RSHAD GEO · إصدار تجريبي 2.0 · يحتاج اتصالاً بالإنترنت لجلب الخرائط والبيانات</footer>
+      <footer>RSHAD GEO · إصدار تجريبي 2.1 — معاينة Sentinel-1 · يحتاج اتصالاً بالإنترنت لجلب الخرائط والبيانات</footer>
     </aside>
   </main>
   <dialog id="satelliteDialog" class="preview-dialog" aria-labelledby="satelliteDialogTitle">
@@ -79,7 +79,19 @@
     <div id="satellitePreviewMap" role="application" aria-label="معاينة الخريطة الفضائية"></div>
     <p class="note">هذه طبقة صور فضائية مرئية للخلفية، وليست صورة جديدة ملتقطة لحظياً ولا تكشف باطن الأرض. قد تختلف حداثة الصور ودقتها حسب المنطقة.</p>
   </dialog>
+  <dialog id="radarDialog" class="preview-dialog radar-dialog" aria-labelledby="radarDialogTitle">
+    <div class="preview-header">
+      <div><h2 id="radarDialogTitle">معاينة الرادار</h2><p>عرض تباين رقمي لصورة VV أو VH بعد قراءة GeoTIFF</p></div>
+      <button id="closeRadarDialog" class="secondary" type="button">إغلاق</button>
+    </div>
+    <div id="radarPreviewStatus" class="scan-status">بانتظار تحميل ملف راداري</div>
+    <div class="radar-canvas-wrap"><canvas id="radarCanvas" aria-label="معاينة الصورة الرادارية"></canvas></div>
+    <button id="showRadarOnMapBtn" class="primary full" type="button" disabled>عرض الصورة فوق الخريطة</button>
+    <p class="note">المعاينة تحويل بصري لقيم البكسل وليست تحليلاً جيولوجياً أو قياساً لعمق 20 متراً. نجاح القراءة يعتمد على صلاحية رابط الملف وإتاحة CORS أو تسجيل الدخول لدى Copernicus.</p>
+  </dialog>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3"></script>
+  <script src="https://cdn.jsdelivr.net/npm/proj4@2.11.0/dist/proj4.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

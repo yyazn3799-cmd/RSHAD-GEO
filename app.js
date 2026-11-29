@@ -2,7 +2,7 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { map: null, marker: null, circle: null, imagery: null, streets: null, point: null, radius: 25, requestBusy: false, previewMap: null, previewMarker: null, previewCircle: null, previewImagery: null };
+  const state = { map: null, marker: null, circle: null, imagery: null, streets: null, point: null, radius: 25, requestBusy: false, previewMap: null, previewMarker: null, previewCircle: null, previewImagery: null, radarOverlay: null };
   const STAC_URL = 'https://stac.dataspace.copernicus.eu/v1/search';
 
   function setStatus(message, kind = 'ready') {
@@ -127,15 +127,170 @@
     const details = document.createElement('small');
     details.textContent = description;
     item.append(heading, details);
-    if (href) {
-      const link = document.createElement('a');
-      link.href = href;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = label;
-      item.append(link);
-    }
+    if (href) appendLink(item, href, label);
     $('results').append(item);
+    return item;
+  }
+
+  function appendLink(container, href, label) {
+    if (!href || typeof href !== 'string') return;
+    const link = document.createElement('a');
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = label;
+    container.append(link);
+  }
+
+  function assetText(key, asset) {
+    return `${key || ''} ${asset?.title || ''} ${asset?.description || ''} ${asset?.href || ''}`.toLowerCase();
+  }
+
+  function findPolarizationAssets(assets, polarization) {
+    const token = new RegExp(`(^|[^a-z0-9])${polarization.toLowerCase()}([^a-z0-9]|$)`, 'i');
+    return Object.entries(assets || {}).filter(([key, asset]) => token.test(assetText(key, asset)) && asset?.href);
+  }
+
+  function findThumbnailAsset(assets) {
+    const entries = Object.entries(assets || {});
+    return entries.find(([key, asset]) => {
+      const roles = Array.isArray(asset?.roles) ? asset.roles.join(' ').toLowerCase() : '';
+      return /thumbnail|overview|quicklook|preview/.test(`${key} ${roles}`) && asset?.href;
+    });
+  }
+
+  function isTiffAsset(asset) {
+    const type = String(asset?.type || '').toLowerCase();
+    const href = String(asset?.href || '').toLowerCase();
+    return /tiff|geotiff/.test(type) || /\.tif(f)?($|[?#])/.test(href);
+  }
+
+  function addRadarAssets(container, assets) {
+    const vv = findPolarizationAssets(assets, 'vv');
+    const vh = findPolarizationAssets(assets, 'vh');
+    const block = document.createElement('div');
+    block.className = 'radar-assets';
+    const heading = document.createElement('b');
+    heading.textContent = 'أصول Sentinel-1 الرادارية';
+    block.append(heading);
+
+    [['VV', vv], ['VH', vh]].forEach(([name, matches]) => {
+      const row = document.createElement('div');
+      row.className = 'radar-asset-row';
+      const label = document.createElement('span');
+      label.textContent = `${name}: ${matches.length ? 'متاح في سجل المنتج' : 'لم يُعثر على أصل مستقل بهذا الاسم'}`;
+      row.append(label);
+      matches.forEach(([key, asset], index) => {
+        const assetName = asset.title || key || name;
+        appendLink(row, asset.href, `فتح/تنزيل ${name} ${index + 1}`);
+        if (isTiffAsset(asset)) {
+          const preview = document.createElement('button');
+          preview.type = 'button';
+          preview.className = 'radar-preview-btn';
+          preview.textContent = `معاينة ${name}`;
+          preview.addEventListener('click', () => previewRadarAsset(asset.href, `${name} — ${assetName}`));
+          row.append(preview);
+        }
+      });
+      block.append(row);
+    });
+
+    const otherAssets = Object.entries(assets || {}).filter(([key, asset]) => asset?.href && !findPolarizationAssets({ [key]: asset }, 'vv').length && !findPolarizationAssets({ [key]: asset }, 'vh').length);
+    if (!vv.length && !vh.length) {
+      const warning = document.createElement('small');
+      warning.textContent = 'لم تُسمَّ أصول VV/VH بوضوح في هذا السجل. روابط الأصول الأخرى أدناه للفحص اليدوي.';
+      block.append(warning);
+    }
+    otherAssets.slice(0, 5).forEach(([key, asset]) => appendLink(block, asset.href, `أصل إضافي: ${asset.title || key}`));
+    container.append(block);
+  }
+
+  function stretchToCanvas(values, width, height, canvas) {
+    const samples = [];
+    const stride = Math.max(1, Math.floor(values.length / 12000));
+    for (let i = 0; i < values.length; i += stride) {
+      const value = Number(values[i]);
+      if (Number.isFinite(value)) samples.push(value);
+    }
+    if (!samples.length) throw new Error('لا توجد قيم رقمية صالحة داخل الصورة.');
+    samples.sort((a, b) => a - b);
+    const low = samples[Math.floor((samples.length - 1) * 0.02)];
+    const high = samples[Math.floor((samples.length - 1) * 0.98)];
+    const range = high > low ? high - low : 1;
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    const imageData = context.createImageData(width, height);
+    for (let i = 0; i < values.length; i++) {
+      const value = Number(values[i]);
+      const gray = Number.isFinite(value) ? Math.max(0, Math.min(255, Math.round((value - low) / range * 255))) : 0;
+      const p = i * 4;
+      imageData.data[p] = gray;
+      imageData.data[p + 1] = gray;
+      imageData.data[p + 2] = gray;
+      imageData.data[p + 3] = 255;
+    }
+    context.putImageData(imageData, 0, 0);
+  }
+
+  async function previewRadarAsset(href, title) {
+    const dialog = $('radarDialog');
+    const canvas = $('radarCanvas');
+    const status = $('radarPreviewStatus');
+    const mapButton = $('showRadarOnMapBtn');
+    status.textContent = 'جارٍ تحميل بيانات GeoTIFF وتهيئة المعاينة...';
+    $('radarDialogTitle').textContent = title;
+    mapButton.disabled = true;
+    if (!dialog.open) dialog.showModal();
+    try {
+      if (!window.GeoTIFF) throw new Error('مكتبة قراءة GeoTIFF لم تُحمّل. تحقق من اتصال الإنترنت.');
+      const tiff = await window.GeoTIFF.fromUrl(href);
+      const image = await tiff.getImage();
+      const width = Math.min(700, image.getWidth());
+      const height = Math.max(1, Math.round(image.getHeight() * width / image.getWidth()));
+      const raster = await image.readRasters({ width, height, samples: [0] });
+      stretchToCanvas(raster[0], width, height, canvas);
+      const bbox = image.getBoundingBox();
+      const keys = image.getGeoKeys ? image.getGeoKeys() : {};
+      const epsg = keys.ProjectedCSTypeGeoKey || keys.GeographicTypeGeoKey || null;
+      mapButton.dataset.bbox = JSON.stringify(bbox);
+      mapButton.dataset.epsg = epsg || '';
+      mapButton.disabled = false;
+      status.textContent = `تمت قراءة الصورة بنجاح (${image.getWidth()} × ${image.getHeight()} بكسل). عرض رمادي محسّن للتباين؛ لا يمثل قياس عمق تحت الأرض.`;
+    } catch (error) {
+      canvas.width = 1; canvas.height = 1;
+      status.textContent = `تعذرت المعاينة المباشرة: ${error.message || 'خطأ غير معروف'}. قد يحتاج رابط المنتج إلى تسجيل دخول Copernicus أو قد يمنع الخادم القراءة من المتصفح (CORS). استخدم رابط الأصل لفتحه أو تنزيله من مزود البيانات.`;
+    }
+  }
+
+  function addRadarPreviewToMap() {
+    const button = $('showRadarOnMapBtn');
+    const bbox = JSON.parse(button.dataset.bbox || 'null');
+    const epsg = Number(button.dataset.epsg);
+    if (!bbox || bbox.length !== 4 || !state.map) return;
+    let corners = [[bbox[0], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[1]], [bbox[2], bbox[3]]];
+    if (epsg && epsg !== 4326 && window.proj4) {
+      try {
+        if ((epsg >= 32601 && epsg <= 32660) || (epsg >= 32701 && epsg <= 32760)) {
+          const zone = epsg % 100;
+          const south = epsg >= 32700;
+          window.proj4.defs(`EPSG:${epsg}`, `+proj=utm +zone=${zone} ${south ? '+south ' : ''}+datum=WGS84 +units=m +no_defs`);
+        }
+        const project = (x, y) => window.proj4(`EPSG:${epsg}`, 'EPSG:4326', [x, y]);
+        corners = corners.map(([x, y]) => project(x, y));
+      } catch (_) { corners = []; }
+    }
+    if (!corners.length || corners.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)) {
+      $('radarPreviewStatus').textContent += ' تعذر وضعها على الخريطة لأن تحويل الإحداثيات الجغرافية لهذا الملف غير متاح.';
+      return;
+    }
+    const lats = corners.map((point) => point[1]);
+    const lons = corners.map((point) => point[0]);
+    const bounds = [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]];
+    if (state.radarOverlay) state.map.removeLayer(state.radarOverlay);
+    state.radarOverlay = L.imageOverlay($('radarCanvas').toDataURL('image/png'), bounds, { opacity: 0.78 }).addTo(state.map);
+    $('radarDialog').close();
+    state.map.fitBounds(bounds);
   }
 
   async function searchCollection(collection, label, geometry, dateRange, cloudFilter) {
@@ -161,7 +316,27 @@
       const cloud = Number.isFinite(props['eo:cloud_cover']) ? ` | الغطاء السحابي: ${Math.round(props['eo:cloud_cover'])}%` : '';
       const platform = props.platform || props.constellation || 'غير محدد';
       const description = `المصدر: ${label} | المنصة: ${platform} | التاريخ: ${date}${cloud}. هذا سجل مشهد متاح، وليس نتيجة كشف تحت الأرض.`;
-      addResult(feature.id || 'مشهد فضائي', description, feature.links?.find((link) => link.rel === 'self')?.href || feature.links?.find((link) => link.rel === 'about')?.href);
+      const item = addResult(feature.id || 'مشهد فضائي', description, null);
+      const assets = feature.assets || {};
+      const thumbnail = findThumbnailAsset(assets);
+      if (thumbnail) {
+        const image = document.createElement('img');
+        image.className = 'stac-thumbnail';
+        image.loading = 'lazy';
+        image.alt = 'صورة معاينة للمشهد الفضائي';
+        image.src = thumbnail[1].href;
+        image.addEventListener('error', () => image.remove(), { once: true });
+        item.append(image);
+      }
+      if (collection === 'sentinel-1-grd') addRadarAssets(item, assets);
+      else if (Object.keys(assets).length) {
+        const assetLinks = document.createElement('div');
+        assetLinks.className = 'radar-assets';
+        Object.entries(assets).filter(([, asset]) => asset?.href).slice(0, 4).forEach(([key, asset]) => appendLink(assetLinks, asset.href, `أصل: ${asset.title || key}`));
+        item.append(assetLinks);
+      }
+      const recordUrl = feature.links?.find((link) => link.rel === 'self')?.href || feature.links?.find((link) => link.rel === 'about')?.href;
+      if (recordUrl) appendLink(item, recordUrl, 'تفاصيل السجل (JSON)');
     });
     return features.length;
   }
@@ -221,6 +396,8 @@
     $('scanBtn').addEventListener('click', runScan);
     $('showSatelliteBtn').addEventListener('click', openSatellitePreview);
     $('closeSatelliteDialog').addEventListener('click', () => $('satelliteDialog').close());
+    $('closeRadarDialog').addEventListener('click', () => $('radarDialog').close());
+    $('showRadarOnMapBtn').addEventListener('click', addRadarPreviewToMap);
     $('satelliteDialog').addEventListener('click', (event) => {
       if (event.target === $('satelliteDialog')) $('satelliteDialog').close();
     });
