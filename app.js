@@ -3,7 +3,8 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { map: null, marker: null, circle: null, imagery: null, streets: null, point: null, radius: 25, requestBusy: false, previewMap: null, previewMarker: null, previewCircle: null, previewImagery: null, radarOverlay: null };
-  const STAC_URL = 'https://stac.dataspace.copernicus.eu/v1/search';
+  const API_BASE = 'https://rshad-geo-api.yyazn3799.workers.dev';
+  const STAC_SEARCH_URL = `${API_BASE}/stac/search`;
 
   function setStatus(message, kind = 'ready') {
     const el = $('scanStatus');
@@ -302,14 +303,34 @@
       sortby: [{ field: 'properties.datetime', direction: 'desc' }]
     };
     if (cloudFilter) body.query = { 'eo:cloud_cover': { lt: 60 } };
-    const response = await fetch(STAC_URL, {
+    const response = await fetch(STAC_SEARCH_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/geo+json' },
-      body: JSON.stringify(body)
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/geo+json, application/json'
+      },
+      body: JSON.stringify(body),
+      cache: 'no-store'
     });
-    if (!response.ok) throw new Error(`${label}: تعذر الوصول إلى فهرس البيانات (HTTP ${response.status})`);
-    const data = await response.json();
-    const features = Array.isArray(data.features) ? data.features : [];
+
+    let data;
+    try {
+      data = await response.json();
+    } catch (_) {
+      throw new Error(`${label}: أعاد خادم RSHAD GEO استجابة غير مفهومة (HTTP ${response.status}).`);
+    }
+
+    if (!response.ok) {
+      const reason = data && (data.message || data.details || data.error);
+      throw new Error(
+        `${label}: ${reason || `تعذر الوصول إلى فهرس البيانات (HTTP ${response.status})`}`
+      );
+    }
+
+    if (!data || !Array.isArray(data.features)) {
+      throw new Error(`${label}: لم يُرجع فهرس Copernicus قائمة مشاهد صالحة.`);
+    }
+    const features = data.features;
     features.forEach((feature) => {
       const props = feature.properties || {};
       const date = props.datetime ? new Date(props.datetime).toLocaleString('ar') : 'التاريخ غير متاح';
@@ -347,47 +368,67 @@
       setStatus('حدد نقطة على الخريطة أولاً.', 'error');
       return;
     }
+
     const depth = Number($('depth').value);
     if (!Number.isFinite(depth) || depth < 0 || depth > 10000) {
       setStatus('أدخل عمقاً مستهدفاً صحيحاً بين 0 و10000 متر.', 'error');
       return;
     }
+
+    const radiusInput = Number($('radius').value);
+    if (!Number.isFinite(radiusInput) || radiusInput < 10 || radiusInput > 100000) {
+      setStatus('أدخل نصف قطر بين 10 و100000 متر.', 'error');
+      return;
+    }
+    state.radius = radiusInput;
     drawArea();
-    const radius = state.radius;
-    const geometry = circlePolygon(state.point.lat, state.point.lng, radius);
+
+    const geometry = circlePolygon(state.point.lat, state.point.lng, state.radius);
     const dateRange = `${new Date(Date.now() - 3 * 365.25 * 86400000).toISOString()}/${new Date().toISOString()}`;
     $('results').replaceChildren();
     state.requestBusy = true;
     $('scanBtn').disabled = true;
     $('scanBtn').textContent = 'جارٍ البحث عن المشاهد...';
     setStatus('جارٍ البحث في فهرس Copernicus عن بيانات Sentinel-1 وSentinel-2...');
+
     let total = 0;
     const errors = [];
     const jobs = [];
     if ($('layerSentinel2').checked) jobs.push(['sentinel-2-l2a', 'Sentinel-2 متعدد الأطياف', true]);
     if ($('layerSentinel1').checked) jobs.push(['sentinel-1-grd', 'Sentinel-1 راداري', false]);
-    if (!jobs.length) errors.push('لم تختر Sentinel-1 أو Sentinel-2 للبحث في الفهرس.');
-    for (const [collection, label, cloud] of jobs) {
-      try {
-        const count = await searchCollection(collection, label, geometry, dateRange, cloud);
-        total += count;
-        if (count === 0) addResult(label, 'لم يعثر الفهرس على مشاهد مطابقة ضمن النطاق الزمني المحدد ونصف القطر الحالي.', null);
-      } catch (error) {
-        errors.push(error.message || `${label}: حدث خطأ غير معروف.`);
+
+    try {
+      if (!jobs.length) errors.push('لم تختر Sentinel-1 أو Sentinel-2 للبحث في الفهرس.');
+      for (const [collection, label, cloud] of jobs) {
+        try {
+          const count = await searchCollection(collection, label, geometry, dateRange, cloud);
+          total += count;
+          if (count === 0) addResult(label, 'لم يعثر الفهرس على مشاهد مطابقة ضمن النطاق الزمني المحدد ونصف القطر الحالي.', null);
+        } catch (error) {
+          errors.push(error.message || `${label}: حدث خطأ غير معروف.`);
+        }
       }
+
+      if ($('layerThermal').checked) addResult('Landsat / ASTER الحراري', 'هذه الوحدة لم تُنفّذ كجلب بيانات حرارية في هذا الإصدار؛ لا توجد قراءة حرارية أو نتيجة تحليل هنا.', 'https://earthexplorer.usgs.gov/', 'فتح USGS EarthExplorer');
+      if ($('layerMagnetic').checked) addResult('ESA Swarm المغناطيسي', 'مصدر قياسات مغناطيسية فضائية إقليمية؛ لا يستطيع تحديد جسم معدني صغير أو مغارة منفردة.', 'https://vires.services/', 'فتح منصة VirES for Swarm');
+      if ($('layerGravity').checked) addResult('GRACE / GRACE-FO', 'بيانات تغيرات الجاذبية والكتلة على مقاييس واسعة؛ ليست مناسبة لتحديد تجويف صغير.', 'https://podaac.jpl.nasa.gov/GRACE', 'فتح NASA PO.DAAC');
+      if ($('layerDem').checked) addResult('Copernicus DEM', 'بيانات نموذج ارتفاعات سطحية؛ لا تمثل تصويراً لباطن الأرض. دقة المنتجات تختلف بحسب الإتاحة.', 'https://dataspace.copernicus.eu/', 'فتح Copernicus Data Space');
+
+      if (total === 0 && !errors.length && jobs.length) setStatus('اكتمل البحث ولم تظهر مشاهد مطابقة. جرّب توسيع نصف القطر أو تغيير تاريخ البحث لاحقاً.', 'success');
+      else if (errors.length) setStatus(`انتهى البحث مع ملاحظات: ${errors.join(' — ')}`, 'error');
+      else if (!jobs.length) {
+        setStatus('لم يبدأ البحث: فعّل Sentinel-1 أو Sentinel-2 ثم أعد المحاولة.', 'error');
+        addResult('لم يبدأ البحث', 'فعّل Sentinel-1 أو Sentinel-2 ثم أعد المحاولة.', null);
+      } else setStatus(`اكتمل البحث: عُثر على ${total} سجل مشهد. هذه بيانات توفر صور وليست كشفاً تحت الأرض.`, 'success');
+
+      if (total > 0) addResult('حدود التفسير', `العمق المستهدف الذي أدخلته: ${depth} م. لا توفر هذه المشاهد الفضائية قياساً مباشراً لهذا العمق؛ يلزم مسح جيوفيزيائي أرضي لتقييم الأهداف المدفونة.`, null);
+    } catch (error) {
+      setStatus(`تعذر إكمال الفحص: ${error.message || 'خطأ غير معروف'}`, 'error');
+    } finally {
+      state.requestBusy = false;
+      $('scanBtn').disabled = false;
+      $('scanBtn').textContent = 'بدء فحص توفر البيانات';
     }
-    if ($('layerThermal').checked) addResult('Landsat / ASTER الحراري', 'هذه الوحدة لم تُنفّذ كجلب بيانات حرارية في هذا الإصدار؛ لا توجد قراءة حرارية أو نتيجة تحليل هنا.', 'https://earthexplorer.usgs.gov/', 'فتح USGS EarthExplorer');
-    if ($('layerMagnetic').checked) addResult('ESA Swarm المغناطيسي', 'مصدر قياسات مغناطيسية فضائية إقليمية؛ لا يستطيع تحديد جسم معدني صغير أو مغارة منفردة.', 'https://vires.services/', 'فتح منصة VirES for Swarm');
-    if ($('layerGravity').checked) addResult('GRACE / GRACE-FO', 'بيانات تغيرات الجاذبية والكتلة على مقاييس واسعة؛ ليست مناسبة لتحديد تجويف صغير.', 'https://podaac.jpl.nasa.gov/GRACE', 'فتح NASA PO.DAAC');
-    if ($('layerDem').checked) addResult('Copernicus DEM', 'بيانات نموذج ارتفاعات سطحية؛ لا تمثل تصويراً لباطن الأرض. دقة المنتجات تختلف بحسب الإتاحة.', 'https://dataspace.copernicus.eu/', 'فتح Copernicus Data Space');
-    if (total === 0 && !errors.length) setStatus('اكتمل البحث ولم تظهر مشاهد مطابقة. جرّب توسيع نصف القطر أو تغيير تاريخ البحث لاحقاً.', 'success');
-    else if (errors.length) setStatus(`انتهى البحث مع ملاحظات: ${errors.join(' — ')}`, 'error');
-    else setStatus(`اكتمل البحث: عُثر على ${total} سجل مشهد. هذه بيانات توفر صور وليست كشفاً تحت الأرض.`, 'success');
-    if (total > 0) addResult('حدود التفسير', `العمق المستهدف الذي أدخلته: ${depth} م. لا توفر هذه المشاهد الفضائية قياساً مباشراً لهذا العمق؛ يلزم مسح جيوفيزيائي أرضي لتقييم الأهداف المدفونة.`, null);
-    if (!total && !errors.length && !jobs.length) addResult('لم يبدأ البحث', 'فعّل Sentinel-1 أو Sentinel-2 ثم أعد المحاولة.', null);
-    state.requestBusy = false;
-    $('scanBtn').disabled = false;
-    $('scanBtn').textContent = 'بدء فحص توفر البيانات';
   }
 
   function bindControls() {
