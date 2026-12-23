@@ -234,35 +234,79 @@
     context.putImageData(imageData, 0, 0);
   }
 
-  async function previewRadarAsset(href, title) {
-    const dialog = $('radarDialog');
-    const canvas = $('radarCanvas');
-    const status = $('radarPreviewStatus');
-    const mapButton = $('showRadarOnMapBtn');
-    status.textContent = 'جارٍ تحميل بيانات GeoTIFF وتهيئة المعاينة...';
-    $('radarDialogTitle').textContent = title;
-    mapButton.disabled = true;
-    if (!dialog.open) dialog.showModal();
-    try {
-      if (!window.GeoTIFF) throw new Error('مكتبة قراءة GeoTIFF لم تُحمّل. تحقق من اتصال الإنترنت.');
-      const tiff = await window.GeoTIFF.fromUrl(href);
-      const image = await tiff.getImage();
-      const width = Math.min(700, image.getWidth());
-      const height = Math.max(1, Math.round(image.getHeight() * width / image.getWidth()));
-      const raster = await image.readRasters({ width, height, samples: [0] });
-      stretchToCanvas(raster[0], width, height, canvas);
-      const bbox = image.getBoundingBox();
-      const keys = image.getGeoKeys ? image.getGeoKeys() : {};
-      const epsg = keys.ProjectedCSTypeGeoKey || keys.GeographicTypeGeoKey || null;
-      mapButton.dataset.bbox = JSON.stringify(bbox);
-      mapButton.dataset.epsg = epsg || '';
-      mapButton.disabled = false;
-      status.textContent = `تمت قراءة الصورة بنجاح (${image.getWidth()} × ${image.getHeight()} بكسل). عرض رمادي محسّن للتباين؛ لا يمثل قياس عمق تحت الأرض.`;
-    } catch (error) {
-      canvas.width = 1; canvas.height = 1;
-      status.textContent = `تعذرت المعاينة المباشرة: ${error.message || 'خطأ غير معروف'}. قد يحتاج رابط المنتج إلى تسجيل دخول Copernicus أو قد يمنع الخادم القراءة من المتصفح (CORS). استخدم رابط الأصل لفتحه أو تنزيله من مزود البيانات.`;
+  
+async function previewRadarAsset(href, title) {
+  const dialog = $('radarDialog');
+  const canvas = $('radarCanvas');
+  const status = $('radarPreviewStatus');
+  const mapButton = $('showRadarOnMapBtn');
+
+  status.textContent = 'جارٍ فتح ملف GeoTIFF وفحص بياناته...';
+  $('radarDialogTitle').textContent = title;
+  mapButton.disabled = true;
+
+  if (!dialog.open) dialog.showModal();
+
+  let diagnostic = '';
+
+  try {
+    if (!window.GeoTIFF) {
+      throw new Error('مكتبة GeoTIFF لم تُحمّل.');
     }
+
+    const tiff = await window.GeoTIFF.fromUrl(href);
+    const image = await tiff.getImage();
+
+    const widthOriginal = image.getWidth();
+    const heightOriginal = image.getHeight();
+
+    const compression = image.fileDirectory.getValue('Compression');
+
+    diagnostic =
+      `معرّف الضغط: ${compression} | ` +
+      `الأبعاد: ${widthOriginal} × ${heightOriginal}`;
+
+    status.textContent =
+      `تم فتح بيانات الملف. ${diagnostic}. جارٍ اختبار فك الضغط...`;
+
+    const width = Math.min(700, widthOriginal);
+    const height = Math.max(
+      1,
+      Math.round(heightOriginal * width / widthOriginal)
+    );
+
+    const raster = await image.readRasters({
+      width,
+      height,
+      samples: [0]
+    });
+
+    stretchToCanvas(raster[0], width, height, canvas);
+
+    const bbox = image.getBoundingBox();
+    const keys = image.getGeoKeys ? image.getGeoKeys() : {};
+    const epsg =
+      keys.ProjectedCSTypeGeoKey ||
+      keys.GeographicTypeGeoKey ||
+      null;
+
+    mapButton.dataset.bbox = JSON.stringify(bbox);
+    mapButton.dataset.epsg = epsg || '';
+    mapButton.disabled = false;
+
+    status.textContent =
+      `نجحت المعاينة. ${diagnostic}. ` +
+      'الصورة عرض رمادي محسّن للتباين وليست قياساً لعمق تحت الأرض.';
+
+  } catch (error) {
+    canvas.width = 1;
+    canvas.height = 1;
+
+    status.textContent =
+      `فشلت المعاينة: ${error.message || 'خطأ غير معروف'}. ` +
+      (diagnostic ? diagnostic : 'لم تكتمل قراءة بيانات الضغط.');
   }
+}
 
   function addRadarPreviewToMap() {
     const button = $('showRadarOnMapBtn');
