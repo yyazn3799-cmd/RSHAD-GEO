@@ -256,6 +256,8 @@ async function previewRadarAsset(href, title) {
 
  console.log('GeoTIFF version check:', window.GeoTIFF);
 console.log('ZSTD decoder availability:', window.GeoTIFF.Pool);
+    console.log('GeoTIFF decompressors:', window.GeoTIFF.getDecoder);
+console.log('GeoTIFF exports:', Object.keys(window.GeoTIFF));
 
 const tiff = await window.GeoTIFF.fromUrl(href);
     const image = await tiff.getImage();
