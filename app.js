@@ -254,7 +254,10 @@ async function previewRadarAsset(href, title) {
       throw new Error('مكتبة GeoTIFF لم تُحمّل.');
     }
 
-    const tiff = await window.GeoTIFF.fromUrl(href);
+ console.log('GeoTIFF version check:', window.GeoTIFF);
+console.log('ZSTD decoder availability:', window.GeoTIFF.Pool);
+
+const tiff = await window.GeoTIFF.fromUrl(href);
     const image = await tiff.getImage();
 
     const widthOriginal = image.getWidth();
