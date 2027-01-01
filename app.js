@@ -259,7 +259,10 @@ console.log('ZSTD decoder availability:', window.GeoTIFF.Pool);
     console.log('GeoTIFF decompressors:', window.GeoTIFF.getDecoder);
 console.log('GeoTIFF exports:', Object.keys(window.GeoTIFF));
 
-const tiff = await window.GeoTIFF.fromUrl(href);
+const tiff = await window.GeoTIFF.fromUrl(href, {
+  forceXHR: true,
+  maxRanges: 0
+});
     const image = await tiff.getImage();
 
     const widthOriginal = image.getWidth();
