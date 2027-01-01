@@ -280,11 +280,11 @@ const tiff = await window.GeoTIFF.fromUrl(href);
       Math.round(heightOriginal * width / widthOriginal)
     );
 
-    const raster = await image.readRasters({
-      width,
-      height,
-      samples: [0]
-    });
+const raster = await tiff.readRasters({
+  width,
+  height,
+  samples: [0]
+});
 
     stretchToCanvas(raster[0], width, height, canvas);
 
