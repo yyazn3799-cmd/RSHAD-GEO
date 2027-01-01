@@ -235,18 +235,20 @@
   }
 
   
+
 async function previewRadarAsset(href, title) {
   const dialog = $('radarDialog');
   const canvas = $('radarCanvas');
   const status = $('radarPreviewStatus');
   const mapButton = $('showRadarOnMapBtn');
 
-  status.textContent = 'جارٍ فتح ملف GeoTIFF وفحص بياناته...';
+  status.textContent = 'جارٍ فحص ملف الرادار ومستويات المعاينة...';
   $('radarDialogTitle').textContent = title;
   mapButton.disabled = true;
 
   if (!dialog.open) dialog.showModal();
 
+  let stage = 'بدء الاتصال';
   let diagnostic = '';
 
   try {
@@ -254,45 +256,109 @@ async function previewRadarAsset(href, title) {
       throw new Error('مكتبة GeoTIFF لم تُحمّل.');
     }
 
- console.log('GeoTIFF version check:', window.GeoTIFF);
-console.log('ZSTD decoder availability:', window.GeoTIFF.Pool);
-    console.log('GeoTIFF decompressors:', window.GeoTIFF.getDecoder);
-console.log('GeoTIFF exports:', Object.keys(window.GeoTIFF));
+    stage = 'فتح رابط الملف';
 
-const tiff = await window.GeoTIFF.fromUrl(href, {
-  forceXHR: true,
-  maxRanges: 0
-});
-    const image = await tiff.getImage();
+    const tiff = await window.GeoTIFF.fromUrl(href, {
+      forceXHR: true,
+      maxRanges: 0
+    });
 
-    const widthOriginal = image.getWidth();
-    const heightOriginal = image.getHeight();
+    stage = 'فحص عدد مستويات الصورة';
 
-    const compression = image.fileDirectory.getValue('Compression');
+    const imageCount = await tiff.getImageCount();
+
+    if (!imageCount) {
+      throw new Error('لم يتم العثور على صور داخل ملف GeoTIFF.');
+    }
+
+    const baseImage = await tiff.getImage(0);
+    const baseWidth = baseImage.getWidth();
+    const baseHeight = baseImage.getHeight();
+
+    const levels = [];
+    const candidates = [];
+
+    for (let i = 0; i < imageCount; i++) {
+      stage = `فحص المستوى ${i + 1} من ${imageCount}`;
+
+      const image = await tiff.getImage(i);
+      const fd = image.fileDirectory;
+
+      const width = image.getWidth();
+      const height = image.getHeight();
+
+      const compression = fd.getValue('Compression') || 1;
+      const subfileType = fd.getValue('SubfileType') || 0;
+      const newSubfileType = fd.getValue('NewSubfileType') || 0;
+
+      const isOverview =
+        i > 0 &&
+        (subfileType === 2 || (newSubfileType & 1) !== 0) &&
+        width < baseWidth &&
+        height < baseHeight;
+
+      const pixels = width * height;
+
+      levels.push(
+        `المستوى ${i}: ${width}×${height}، ضغط ${compression}` +
+        (isOverview ? ' (Overview)' : '')
+      );
+
+      if (isOverview && pixels <= 1200000) {
+        candidates.push({
+          image,
+          width,
+          height,
+          pixels,
+          index: i
+        });
+      }
+    }
 
     diagnostic =
-      `معرّف الضغط: ${compression} | ` +
-      `الأبعاد: ${widthOriginal} × ${heightOriginal}`;
+      `عدد المستويات: ${imageCount} | ` +
+      `الأصل: ${baseWidth}×${baseHeight}\n` +
+      levels.join('\n');
+
+    if (!candidates.length) {
+      canvas.width = 1;
+      canvas.height = 1;
+
+      status.textContent =
+        'تم فحص مستويات الملف، لكن لم نعثر على Overview ' +
+        'صغير وآمن للمعاينة. لم نحاول تحميل الصورة الأصلية.\n' +
+        diagnostic;
+
+      return;
+    }
+
+    candidates.sort((a, b) => b.pixels - a.pixels);
+
+    const selected = candidates[0];
+    const image = selected.image;
+
+    stage = `قراءة مستوى المعاينة رقم ${selected.index}`;
 
     status.textContent =
-      `تم فتح بيانات الملف. ${diagnostic}. جارٍ اختبار فك الضغط...`;
+      `تم العثور على مستوى مصغّر: ` +
+      `${selected.width}×${selected.height}. جارٍ قراءته...`;
 
-    const width = Math.min(700, widthOriginal);
-    const height = Math.max(
-      1,
-      Math.round(heightOriginal * width / widthOriginal)
+    const raster = await image.readRasters({
+      samples: [0]
+    });
+
+    stage = 'تحويل البيانات إلى صورة';
+
+    stretchToCanvas(
+      raster[0],
+      selected.width,
+      selected.height,
+      canvas
     );
-
-const raster = await tiff.readRasters({
-  width,
-  height,
-  samples: [0]
-});
-
-    stretchToCanvas(raster[0], width, height, canvas);
 
     const bbox = image.getBoundingBox();
     const keys = image.getGeoKeys ? image.getGeoKeys() : {};
+
     const epsg =
       keys.ProjectedCSTypeGeoKey ||
       keys.GeographicTypeGeoKey ||
@@ -303,18 +369,26 @@ const raster = await tiff.readRasters({
     mapButton.disabled = false;
 
     status.textContent =
-      `نجحت المعاينة. ${diagnostic}. ` +
-      'الصورة عرض رمادي محسّن للتباين وليست قياساً لعمق تحت الأرض.';
+      `نجحت قراءة مستوى المعاينة المصغّر.\n` +
+      `الأبعاد: ${selected.width}×${selected.height}\n` +
+      `معرّف الضغط: ${
+        image.fileDirectory.getValue('Compression')
+      }\n` +
+      'المعاينة تحويل بصري لقيم الرادار وليست قياساً لعمق تحت الأرض.';
 
   } catch (error) {
     canvas.width = 1;
     canvas.height = 1;
+    mapButton.disabled = true;
 
     status.textContent =
-      `فشلت المعاينة: ${error.message || 'خطأ غير معروف'}. ` +
-      (diagnostic ? diagnostic : 'لم تكتمل قراءة بيانات الضغط.');
+      `فشلت المعاينة.\n` +
+      `مرحلة الخطأ: ${stage}\n` +
+      `التفاصيل: ${error.message || error}\n` +
+      (diagnostic ? diagnostic : '');
   }
 }
+
 
   function addRadarPreviewToMap() {
     const button = $('showRadarOnMapBtn');
