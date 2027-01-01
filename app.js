@@ -396,15 +396,24 @@ if (bbox && bbox.length === 4) {
   mapButton.disabled = true;
 }
 
-status.textContent =
-  `نجحت قراءة مستوى المعاينة المصغّر.\n` +
-  `الأبعاد: ${selected.width}×${selected.height}\n` +
-  `معرّف الضغط: ${fd.getValue('Compression')}\n` +
-  `بيانات الإحداثيات:\n${JSON.stringify(geoInfo)}\n` +
-  (bbox
-    ? `الحدود الجغرافية: ${JSON.stringify(bbox)}`
-    : 'لم يتم العثور على تحويل جغرافي صالح.');
+    status.textContent =
+      `نجحت قراءة مستوى المعاينة المصغّر.\n` +
+      `الأبعاد: ${selected.width}×${selected.height}\n` +
+      `معرّف الضغط: ${fd.getValue('Compression')}\n` +
+      `بيانات الإحداثيات:\n${JSON.stringify(geoInfo)}\n` +
+      (bbox
+        ? `الحدود الجغرافية: ${JSON.stringify(bbox)}`
+        : 'لم يتم العثور على تحويل جغرافي صالح.');
 
+  } catch (error) {
+    mapButton.disabled = true;
+    status.textContent =
+      `تعذرت معاينة الرادار.\n` +
+      `مرحلة الخطأ: ${stage}\n` +
+      `التفاصيل: ${error.message || error}\n` +
+      diagnostic;
+  }
+}
   function addRadarPreviewToMap() {
     const button = $('showRadarOnMapBtn');
     const bbox = JSON.parse(button.dataset.bbox || 'null');
