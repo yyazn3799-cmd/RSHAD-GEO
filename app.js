@@ -478,7 +478,64 @@ async function previewRadarAsset(href, title) {
     $('radarDialog').close();
     state.map.fitBounds(bounds);
   }
+function addSentinel2Assets(item, assets) {
+  if (!assets || typeof assets !== 'object') return;
 
+  const bands = [
+    { code: 'B02', label: 'B02 — الأزرق', pattern: /B0?2/i, alias: /blue/i },
+    { code: 'B03', label: 'B03 — الأخضر', pattern: /B0?3/i, alias: /green/i },
+    { code: 'B04', label: 'B04 — الأحمر', pattern: /B0?4/i, alias: /red/i },
+    { code: 'B08', label: 'B08 — الأشعة تحت الحمراء القريبة', pattern: /B0?8/i, alias: /nir|near.?infrared/i },
+    { code: 'B11', label: 'B11 — SWIR 1', pattern: /B11/i, alias: /swir.?1/i },
+    { code: 'B12', label: 'B12 — SWIR 2', pattern: /B12/i, alias: /swir.?2/i }
+  ];
+
+  const entries = Object.entries(assets).filter(
+    ([, asset]) => asset && asset.href
+  );
+
+  const container = document.createElement('div');
+  container.className = 'radar-assets';
+
+  const used = new Set();
+  let found = 0;
+
+  bands.forEach((band) => {
+    const match = entries.find(([key, asset]) => {
+      const text = [
+        key,
+        asset.title || '',
+        asset.description || '',
+        asset.href
+      ].join(' ');
+
+      return !used.has(asset.href) &&
+        (band.pattern.test(text) || band.alias.test(text));
+    });
+
+    if (match) {
+      const [key, asset] = match;
+      used.add(asset.href);
+
+      appendLink(
+        container,
+        asset.href,
+        `${band.label} — ${asset.title || key}`
+      );
+
+      found++;
+    }
+  });
+
+  if (found === 0) {
+    const message = document.createElement('p');
+    message.textContent =
+      'لم يتم العثور على الحزم الطيفية المطلوبة ضمن أصول هذه النتيجة.';
+    container.appendChild(message);
+  }
+
+  item.appendChild(container);
+}
   async function searchCollection(collection, label, geometry, dateRange, cloudFilter) {
     const body = {
       collections: [collection],
@@ -534,12 +591,26 @@ async function previewRadarAsset(href, title) {
         image.addEventListener('error', () => image.remove(), { once: true });
         item.append(image);
       }
-      if (collection === 'sentinel-1-grd') addRadarAssets(item, assets);
-      else if (Object.keys(assets).length) {
-        const assetLinks = document.createElement('div');
-        assetLinks.className = 'radar-assets';
-        Object.entries(assets).filter(([, asset]) => asset?.href).slice(0, 4).forEach(([key, asset]) => appendLink(assetLinks, asset.href, `أصل: ${asset.title || key}`));
-        item.append(assetLinks);
+      if (collection === 'sentinel-1-grd') {
+  addRadarAssets(item, assets);
+} else if (collection === 'sentinel-2-l2a') {
+  addSentinel2Assets(item, assets);
+} else if (Object.keys(assets).length) {
+  const assetLinks = document.createElement('div');
+  assetLinks.className = 'radar-assets';
+
+  Object.entries(assets)
+    .filter(([, asset]) => asset?.href)
+    .slice(0, 4)
+    .forEach(([key, asset]) => {
+      appendLink(
+        assetLinks,
+        asset.href,
+        `أصل: ${asset.title || key}`
+      );
+    });
+
+  item.append(assetLinks);
       }
       const recordUrl = feature.links?.find((link) => link.rel === 'self')?.href || feature.links?.find((link) => link.rel === 'about')?.href;
       if (recordUrl) appendLink(item, recordUrl, 'تفاصيل السجل (JSON)');
