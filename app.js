@@ -354,25 +354,55 @@ async function previewRadarAsset(href, title) {
       canvas
     );
 
-    const bbox = image.getBoundingBox();
-    const keys = image.getGeoKeys ? image.getGeoKeys() : {};
+let bbox = null;
+let epsg = null;
+let geoWarning = '';
 
-    const epsg =
-      keys.ProjectedCSTypeGeoKey ||
-      keys.GeographicTypeGeoKey ||
-      null;
+try {
+  try {
+    bbox = image.getBoundingBox();
+  } catch (_) {
+    bbox = baseImage.getBoundingBox();
+  }
 
-    mapButton.dataset.bbox = JSON.stringify(bbox);
-    mapButton.dataset.epsg = epsg || '';
-    mapButton.disabled = false;
+  let keys = image.getGeoKeys
+    ? image.getGeoKeys()
+    : {};
 
-    status.textContent =
-      `نجحت قراءة مستوى المعاينة المصغّر.\n` +
-      `الأبعاد: ${selected.width}×${selected.height}\n` +
-      `معرّف الضغط: ${
-        image.fileDirectory.getValue('Compression')
-      }\n` +
-      'المعاينة تحويل بصري لقيم الرادار وليست قياساً لعمق تحت الأرض.';
+  if (!keys || !Object.keys(keys).length) {
+    keys = baseImage.getGeoKeys
+      ? baseImage.getGeoKeys()
+      : {};
+  }
+
+  epsg =
+    keys.ProjectedCSTypeGeoKey ||
+    keys.GeographicTypeGeoKey ||
+    null;
+
+  if (!bbox || bbox.length !== 4) {
+    throw new Error('حدود الصورة الجغرافية غير متاحة.');
+  }
+
+  mapButton.dataset.bbox = JSON.stringify(bbox);
+  mapButton.dataset.epsg = epsg || '';
+  mapButton.disabled = false;
+
+} catch (geoError) {
+  mapButton.disabled = true;
+  geoWarning =
+    `\nالمعاينة متاحة، لكن تعذر تحديد موقعها الجغرافي: ${geoError.message}`;
+}
+
+status.textContent =
+  `نجحت قراءة مستوى المعاينة المصغّر.\n` +
+  `الأبعاد: ${selected.width}×${selected.height}\n` +
+  `معرّف الضغط: ${
+    image.fileDirectory.getValue('Compression')
+  }\n` +
+  'المعاينة تحويل بصري لقيم الرادار وليست قياساً لعمق تحت الأرض.' +
+  geoWarning;
+
 
   } catch (error) {
     canvas.width = 1;
