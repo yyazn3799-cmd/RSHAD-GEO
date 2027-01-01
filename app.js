@@ -353,57 +353,92 @@ async function previewRadarAsset(href, title) {
       selected.height,
       canvas
     );
-const fd = image.fileDirectory;
-const baseFD = baseImage.fileDirectory;
 
-const geoInfo = {
-  previewPixelScale: fd.getValue('ModelPixelScale') || null,
-  previewTiepoint: fd.getValue('ModelTiepoint') || null,
-  previewTransformation: fd.getValue('ModelTransformation') || null,
-  previewGeoKeys: image.getGeoKeys ? image.getGeoKeys() : {},
-  originalPixelScale: baseFD.getValue('ModelPixelScale') || null,
-  originalTiepoint: baseFD.getValue('ModelTiepoint') || null,
-  originalTransformation: baseFD.getValue('ModelTransformation') || null,
-  originalGeoKeys: baseImage.getGeoKeys ? baseImage.getGeoKeys() : {}
-};
+    const fd = image.fileDirectory;
+    const baseFD = baseImage.fileDirectory;
 
-let bbox = null;
-let epsg = null;
+    const geoKeys = baseImage.getGeoKeys
+      ? baseImage.getGeoKeys()
+      : {};
 
-try {
-  bbox = image.getBoundingBox();
-  epsg =
-    geoInfo.previewGeoKeys.ProjectedCSTypeGeoKey ||
-    geoInfo.previewGeoKeys.GeographicTypeGeoKey ||
-    null;
-} catch (_) {
-  try {
-    bbox = baseImage.getBoundingBox();
-    epsg =
-      geoInfo.originalGeoKeys.ProjectedCSTypeGeoKey ||
-      geoInfo.originalGeoKeys.GeographicTypeGeoKey ||
+    let bbox = null;
+    let epsg =
+      geoKeys.ProjectedCSTypeGeoKey ||
+      geoKeys.GeographicTypeGeoKey ||
       null;
-  } catch (_) {
-    bbox = null;
-  }
-}
 
-if (bbox && bbox.length === 4) {
-  mapButton.dataset.bbox = JSON.stringify(bbox);
-  mapButton.dataset.epsg = epsg || '';
-  mapButton.disabled = false;
-} else {
-  mapButton.disabled = true;
-}
+    // محاولة استخراج الحدود بالطريقة المعتادة أولاً
+    try {
+      bbox = image.getBoundingBox();
+    } catch (_) {
+      try {
+        bbox = baseImage.getBoundingBox();
+      } catch (_) {
+        bbox = null;
+      }
+    }
+
+    // عند غياب التحويل affine نستخرج الحدود من نقاط الربط الأصلية
+    if (!bbox || bbox.length !== 4) {
+      const tiepoint = baseFD.getValue('ModelTiepoint');
+
+      const values = tiepoint
+        ? (Array.isArray(tiepoint) || ArrayBuffer.isView(tiepoint)
+            ? Array.from(tiepoint)
+            : Object.values(tiepoint))
+        : [];
+
+      const longitudes = [];
+      const latitudes = [];
+
+      for (let i = 0; i + 5 < values.length; i += 6) {
+        const lon = Number(values[i + 3]);
+        const lat = Number(values[i + 4]);
+
+        if (
+          Number.isFinite(lon) &&
+          Number.isFinite(lat) &&
+          lon >= -180 && lon <= 180 &&
+          lat >= -90 && lat <= 90
+        ) {
+          longitudes.push(lon);
+          latitudes.push(lat);
+        }
+      }
+
+      if (longitudes.length >= 4) {
+        bbox = [
+          Math.min(...longitudes),
+          Math.min(...latitudes),
+          Math.max(...longitudes),
+          Math.max(...latitudes)
+        ];
+        epsg = 4326;
+      }
+    }
+
+    if (
+      bbox &&
+      bbox.length === 4 &&
+      bbox.every(Number.isFinite)
+    ) {
+      mapButton.dataset.bbox = JSON.stringify(bbox);
+      mapButton.dataset.epsg = epsg || '';
+      mapButton.disabled = false;
+    } else {
+      mapButton.disabled = true;
+    }
 
     status.textContent =
       `نجحت قراءة مستوى المعاينة المصغّر.\n` +
       `الأبعاد: ${selected.width}×${selected.height}\n` +
       `معرّف الضغط: ${fd.getValue('Compression')}\n` +
-      `بيانات الإحداثيات:\n${JSON.stringify(geoInfo)}\n` +
       (bbox
-        ? `الحدود الجغرافية: ${JSON.stringify(bbox)}`
-        : 'لم يتم العثور على تحويل جغرافي صالح.');
+        ? `تم استخراج الحدود من بيانات الصورة: ${JSON.stringify(bbox)}\n` +
+          `نظام الإحداثيات: EPSG:${epsg}\n` +
+          `ملاحظة: الحدود مستطيلة تقريبية مستخرجة من نقاط الربط.`
+        : 'لم نتمكن من استخراج حدود جغرافية صالحة.');
+
 
   } catch (error) {
     mapButton.disabled = true;
