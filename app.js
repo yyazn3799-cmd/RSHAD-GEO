@@ -353,69 +353,57 @@ async function previewRadarAsset(href, title) {
       selected.height,
       canvas
     );
+const fd = image.fileDirectory;
+const baseFD = baseImage.fileDirectory;
+
+const geoInfo = {
+  previewPixelScale: fd.getValue('ModelPixelScale') || null,
+  previewTiepoint: fd.getValue('ModelTiepoint') || null,
+  previewTransformation: fd.getValue('ModelTransformation') || null,
+  previewGeoKeys: image.getGeoKeys ? image.getGeoKeys() : {},
+  originalPixelScale: baseFD.getValue('ModelPixelScale') || null,
+  originalTiepoint: baseFD.getValue('ModelTiepoint') || null,
+  originalTransformation: baseFD.getValue('ModelTransformation') || null,
+  originalGeoKeys: baseImage.getGeoKeys ? baseImage.getGeoKeys() : {}
+};
 
 let bbox = null;
 let epsg = null;
-let geoWarning = '';
 
 try {
-  try {
-    bbox = image.getBoundingBox();
-  } catch (_) {
-    bbox = baseImage.getBoundingBox();
-  }
-
-  let keys = image.getGeoKeys
-    ? image.getGeoKeys()
-    : {};
-
-  if (!keys || !Object.keys(keys).length) {
-    keys = baseImage.getGeoKeys
-      ? baseImage.getGeoKeys()
-      : {};
-  }
-
+  bbox = image.getBoundingBox();
   epsg =
-    keys.ProjectedCSTypeGeoKey ||
-    keys.GeographicTypeGeoKey ||
+    geoInfo.previewGeoKeys.ProjectedCSTypeGeoKey ||
+    geoInfo.previewGeoKeys.GeographicTypeGeoKey ||
     null;
-
-  if (!bbox || bbox.length !== 4) {
-    throw new Error('حدود الصورة الجغرافية غير متاحة.');
+} catch (_) {
+  try {
+    bbox = baseImage.getBoundingBox();
+    epsg =
+      geoInfo.originalGeoKeys.ProjectedCSTypeGeoKey ||
+      geoInfo.originalGeoKeys.GeographicTypeGeoKey ||
+      null;
+  } catch (_) {
+    bbox = null;
   }
+}
 
+if (bbox && bbox.length === 4) {
   mapButton.dataset.bbox = JSON.stringify(bbox);
   mapButton.dataset.epsg = epsg || '';
   mapButton.disabled = false;
-
-} catch (geoError) {
+} else {
   mapButton.disabled = true;
-  geoWarning =
-    `\nالمعاينة متاحة، لكن تعذر تحديد موقعها الجغرافي: ${geoError.message}`;
 }
 
 status.textContent =
   `نجحت قراءة مستوى المعاينة المصغّر.\n` +
   `الأبعاد: ${selected.width}×${selected.height}\n` +
-  `معرّف الضغط: ${
-    image.fileDirectory.getValue('Compression')
-  }\n` +
-  'المعاينة تحويل بصري لقيم الرادار وليست قياساً لعمق تحت الأرض.' +
-  geoWarning;
-
-
-  } catch (error) {
-    canvas.width = 1;
-    canvas.height = 1;
-    mapButton.disabled = true;
-
-    status.textContent =
-      `فشلت المعاينة.\n` +
-      `مرحلة الخطأ: ${stage}\n` +
-      `التفاصيل: ${error.message || error}\n` +
-      (diagnostic ? diagnostic : '');
-  }
-}
+  `معرّف الضغط: ${fd.getValue('Compression')}\n` +
+  `بيانات الإحداثيات:\n${JSON.stringify(geoInfo)}\n` +
+  (bbox
+    ? `الحدود الجغرافية: ${JSON.stringify(bbox)}`
+    : 'لم يتم العثور على تحويل جغرافي صالح.');
 
   function addRadarPreviewToMap() {
     const button = $('showRadarOnMapBtn');
