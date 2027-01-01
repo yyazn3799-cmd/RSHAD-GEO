@@ -234,8 +234,6 @@
     context.putImageData(imageData, 0, 0);
   }
 
-  
-
 async function previewRadarAsset(href, title) {
   const dialog = $('radarDialog');
   const canvas = $('radarCanvas');
@@ -388,7 +386,6 @@ async function previewRadarAsset(href, title) {
       (diagnostic ? diagnostic : '');
   }
 }
-
 
   function addRadarPreviewToMap() {
     const button = $('showRadarOnMapBtn');
